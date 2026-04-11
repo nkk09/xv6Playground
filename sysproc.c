@@ -99,3 +99,11 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+// ps handler function
+int
+sys_ps(void)
+{
+  getprocs();
+  return 0;
+}

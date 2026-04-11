@@ -532,3 +532,9 @@ procdump(void)
     cprintf("\n");
   }
 }
+
+int
+getprocs(void)
+{
+  return 0;
+}
