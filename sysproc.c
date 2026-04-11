@@ -42,6 +42,16 @@ sys_getpid(void)
   return myproc()->pid;
 }
 
+//add getppid
+int
+sys_getppid(void)
+{
+  struct proc *p = myproc();
+  if(p->parent == 0)
+    return 0;
+  return p->parent->pid;
+}
+
 int
 sys_sbrk(void)
 {
