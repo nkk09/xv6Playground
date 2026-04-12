@@ -442,3 +442,12 @@ sys_pipe(void)
   fd[1] = fd1;
   return 0;
 }
+
+int
+sys_getcwd(void)
+{
+struct proc *p = myproc();
+struct inode *ip = p->cwd;
+cprintf("cwd inum: %d\n", ip->inum);
+return 0;
+}

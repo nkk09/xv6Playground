@@ -183,6 +183,7 @@ UPROGS=\
 	_zombie\
 	_ppidtest\
 	_ps\
+	_pwd\
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
