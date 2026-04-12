@@ -668,3 +668,76 @@ nameiparent(char *path, char *name)
 {
   return namex(path, 1, name);
 }
+
+int
+getcwd(uint ubuf, int size)
+{
+  struct proc *p = myproc();
+  struct inode *ip, *parent;
+  struct dirent de;
+  char name[DIRSIZ + 1];
+  int off, found;
+
+  if(size <= 0)
+    return -1;
+
+  ip = idup(p->cwd);
+
+  // special case: root
+  if(ip->inum == ROOTINO){
+    if(size < 2){
+      iput(ip);
+      return -1;
+    }
+    if(copyout(p->pgdir, ubuf, "/", 2) < 0){
+      iput(ip);
+      return -1;
+    }
+    iput(ip);
+    return 0;
+  }
+
+  // get parent inode
+  ilock(ip);
+  parent = dirlookup(ip, "..", 0);
+  iunlock(ip);
+
+  if(parent == 0){
+    iput(ip);
+    return -1;
+  }
+
+  // search parent for entry whose inum matches current directory
+  ilock(parent);
+  found = 0;
+
+  for(off = 0; off < parent->size; off += sizeof(de)){
+    if(readi(parent, (char*)&de, off, sizeof(de)) != sizeof(de))
+      continue;
+
+    if(de.inum == 0)
+      continue;
+
+    if(de.inum == ip->inum){
+      memmove(name, de.name, DIRSIZ);
+      name[DIRSIZ] = 0;
+      found = 1;
+      break;
+    }
+  }
+
+  iunlock(parent);
+  iput(parent);
+  iput(ip);
+
+  if(!found)
+    return -1;
+
+  if(strlen(name) + 1 > size)
+    return -1;
+
+  if(copyout(p->pgdir, ubuf, name, strlen(name) + 1) < 0)
+    return -1;
+
+  return 0;
+}

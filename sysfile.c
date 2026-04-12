@@ -443,11 +443,85 @@ sys_pipe(void)
   return 0;
 }
 
+static int
+cwdpath(struct inode *ip, char *buf, int size)
+{
+  struct inode *parent;
+  struct dirent de;
+  char name[DIRSIZ + 1];
+  int off;
+  int inum;
+  int len;
+  int namelen;
+
+  ilock(ip);
+  if(ip->inum == ROOTINO){
+    if(size < 2){
+      iunlockput(ip);
+      return -1;
+    }
+    buf[0] = '/';
+    buf[1] = 0;
+    iunlockput(ip);
+    return 1;
+  }
+
+  inum = ip->inum;
+  if((parent = dirlookup(ip, "..", 0)) == 0){
+    iunlockput(ip);
+    return -1;
+  }
+  iunlockput(ip);
+
+  ilock(parent);
+  for(off = 0; off < parent->size; off += sizeof(de)){
+    if(readi(parent, (char*)&de, off, sizeof(de)) != sizeof(de))
+      panic("sys_getcwd: readi");
+    if(de.inum == inum){
+      memmove(name, de.name, DIRSIZ);
+      name[DIRSIZ] = 0;
+      break;
+    }
+  }
+  if(off >= parent->size){
+    iunlockput(parent);
+    return -1;
+  }
+  iunlock(parent);
+
+  len = cwdpath(parent, buf, size);
+  if(len < 0)
+    return -1;
+
+  namelen = strlen(name);
+  if(len == 1 && buf[0] == '/'){
+    if(len + namelen + 1 > size)
+      return -1;
+    memmove(buf + len, name, namelen);
+    buf[len + namelen] = 0;
+    return len + namelen;
+  }
+
+  if(len + namelen + 2 > size)
+    return -1;
+  buf[len] = '/';
+  memmove(buf + len + 1, name, namelen);
+  buf[len + namelen + 1] = 0;
+  return len + namelen + 1;
+}
+
 int
 sys_getcwd(void)
 {
-struct proc *p = myproc();
-struct inode *ip = p->cwd;
-cprintf("cwd inum: %d\n", ip->inum);
-return 0;
+  char *buf;
+  int size;
+
+  if(argint(1, &size) < 0)
+    return -1;
+  if(size < 2)
+    return -1;
+  if(argptr(0, &buf, size) < 0)
+    return -1;
+
+  return cwdpath(idup(myproc()->cwd), buf, size) < 0 ? -1 : 0;
 }
