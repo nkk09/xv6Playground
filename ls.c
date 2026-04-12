@@ -29,7 +29,7 @@ ls(char *path)
   int fd;
   struct dirent de;
   struct stat st;
-  printf(2, "ls: %s\n", path);
+//  printf(2, "ls: %s\n", path); added for debugging to find out pwd function
 
   if((fd = open(path, 0)) < 0){
     printf(2, "ls: cannot open %s\n", path);

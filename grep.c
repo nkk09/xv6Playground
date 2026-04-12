@@ -69,39 +69,61 @@ main(int argc, char *argv[])
 int matchhere(char*, char*);
 int matchstar(int, char*, char*);
 
-int
-match(char *re, char *text)
+// int
+// match(char *re, char *text)
+// {
+//   if(re[0] == '^')
+//     return matchhere(re+1, text);
+//   do{  // must look at empty string
+//     if(matchhere(re, text))
+//       return 1;
+//   }while(*text++ != '\0');
+//   return 0;
+// }
+
+// // matchhere: search for re at beginning of text
+// int matchhere(char *re, char *text)
+// {
+//   if(re[0] == '\0')
+//     return 1;
+//   if(re[1] == '*')
+//     return matchstar(re[0], re+2, text);
+//   if(re[0] == '$' && re[1] == '\0')
+//     return *text == '\0';
+//   if(*text!='\0' && (re[0]=='.' || re[0]==*text))
+//     return matchhere(re+1, text+1);
+//   return 0;
+// }
+
+// // matchstar: search for c*re at beginning of text
+// int matchstar(int c, char *re, char *text)
+// {
+//   do{  // a * matches zero or more instances
+//     if(matchhere(re, text))
+//       return 1;
+//   }while(*text!='\0' && (*text++==c || c=='.'));
+//   return 0;
+// }
+
+//commented old functions and now want to add my own:
+
+int match(char *p, char *t)
 {
-  if(re[0] == '^')
-    return matchhere(re+1, text);
-  do{  // must look at empty string
-    if(matchhere(re, text))
-      return 1;
-  }while(*text++ != '\0');
+  // end of pattern
+  if(*p == '\0')
+    return *t == '\0';
+
+  // '*' matches any sequence
+  if(*p == '*')
+    return match(p+1, t) || (*t && match(p, t+1));
+
+  // '?' matches exactly one char
+  if(*p == '?')
+    return *t && match(p+1, t+1);
+
+  // normal char match
+  if(*p == *t)
+    return match(p+1, t+1);
+
   return 0;
 }
-
-// matchhere: search for re at beginning of text
-int matchhere(char *re, char *text)
-{
-  if(re[0] == '\0')
-    return 1;
-  if(re[1] == '*')
-    return matchstar(re[0], re+2, text);
-  if(re[0] == '$' && re[1] == '\0')
-    return *text == '\0';
-  if(*text!='\0' && (re[0]=='.' || re[0]==*text))
-    return matchhere(re+1, text+1);
-  return 0;
-}
-
-// matchstar: search for c*re at beginning of text
-int matchstar(int c, char *re, char *text)
-{
-  do{  // a * matches zero or more instances
-    if(matchhere(re, text))
-      return 1;
-  }while(*text!='\0' && (*text++==c || c=='.'));
-  return 0;
-}
-
