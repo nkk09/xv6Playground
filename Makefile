@@ -186,8 +186,8 @@ UPROGS=\
 	_pwd\
 	_login\
 
-fs.img: mkfs README $(UPROGS)
-	./mkfs fs.img README $(UPROGS)
+fs.img: mkfs README secrets.txt $(UPROGS)
+	./mkfs fs.img README secrets.txt $(UPROGS)
 
 -include *.d
 
