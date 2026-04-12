@@ -184,6 +184,7 @@ UPROGS=\
 	_ppidtest\
 	_ps\
 	_pwd\
+	_login\
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
