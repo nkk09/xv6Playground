@@ -88,6 +88,7 @@ allocproc(void)
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
+  p->priority = DEFAULT_PRIORITY;
 
   release(&ptable.lock);
 
@@ -322,36 +323,67 @@ wait(void)
 void
 scheduler(void)
 {
-  struct proc *p;
-  struct cpu *c = mycpu();
+struct cpu *c = mycpu();
   c->proc = 0;
-  
+
+  // Round-robin cursor: index of the last-dispatched process in ptable.
+  // Initialised to NPROC-1 so the first scan starts at index 0.
+  int last_idx = NPROC - 1;
+
   for(;;){
-    // Enable interrupts on this processor.
+    // Enable interrupts on this processor so timer ticks can arrive.
     sti();
 
-    // Loop over process table looking for process to run.
     acquire(&ptable.lock);
+
+    // ── Step 1: find the minimum priority among RUNNABLE processes ──
+    int best_priority = -1;   // sentinel: no runnable process found yet
+    struct proc *p;
+
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->state != RUNNABLE)
         continue;
-
-      // Switch to chosen process.  It is the process's job
-      // to release ptable.lock and then reacquire it
-      // before jumping back to us.
-      c->proc = p;
-      switchuvm(p);
-      p->state = RUNNING;
-
-      swtch(&(c->scheduler), p->context);
-      switchkvm();
-
-      // Process is done running for now.
-      // It should have changed its p->state before coming back.
-      c->proc = 0;
+      if(best_priority == -1 || p->priority < best_priority)
+        best_priority = p->priority;
     }
-    release(&ptable.lock);
 
+    // ── No runnable process: release lock and idle ──────────────────
+    if(best_priority == -1){
+      release(&ptable.lock);
+      continue;
+    }
+
+    // ── Step 2: round-robin among processes at best_priority ────────
+    // Start scanning one position past the last-dispatched index.
+    struct proc *chosen = 0;
+    int start  = (last_idx + 1) % NPROC;
+    int i      = start;
+
+    do {
+      p = &ptable.proc[i];
+      if(p->state == RUNNABLE && p->priority == best_priority){
+        chosen = p;
+        last_idx = i;   // remember where we stopped
+        break;
+      }
+      i = (i + 1) % NPROC;
+    } while(i != start);
+
+    // Fallback (should not happen if best_priority is valid, but be safe)
+    if(chosen == 0){
+      release(&ptable.lock);
+      continue;
+    }
+
+    // ── Dispatch the chosen process ──────────────────────────────────
+    c->proc = chosen;
+    switchuvm(chosen);
+    chosen->state = RUNNING;
+    swtch(&(c->scheduler), chosen->context);
+    switchkvm();
+    c->proc = 0;
+
+    release(&ptable.lock);
   }
 }
 
@@ -531,4 +563,25 @@ procdump(void)
     }
     cprintf("\n");
   }
+}
+
+
+int
+sys_setpriority(void)
+{
+    int pid, priority;
+    if (argint(0, &pid) < 0 || argint(1, &priority) < 0)
+        return -1;
+
+    struct proc *p;
+    acquire(&ptable.lock);
+    for (p = ptable.proc; p < &ptable.proc[NPROC]; p++) {
+        if (p->pid == pid) {
+            p->priority = priority;
+            release(&ptable.lock);
+            return 0;
+        }
+    }
+    release(&ptable.lock);
+    return -1;
 }
