@@ -189,13 +189,15 @@ UPROGS=\
 	_diff\
 	_threadtest\
 
+MYTESTFILES := $(wildcard mytest/*)
+
 _threadtest: threadtest.o uthread.o $(ULIB)
 	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o _threadtest threadtest.o uthread.o $(ULIB)
 	$(OBJDUMP) -S _threadtest > threadtest.asm
 	$(OBJDUMP) -t _threadtest | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > threadtest.sym
 
-fs.img: mkfs README secrets.txt $(UPROGS)
-	./mkfs fs.img README secrets.txt $(UPROGS)
+fs.img: mkfs README secrets.txt $(UPROGS) $(MYTESTFILES)
+	./mkfs fs.img README secrets.txt $(UPROGS) $(MYTESTFILES)
 
 -include *.d
 

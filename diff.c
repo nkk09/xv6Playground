@@ -32,12 +32,15 @@ readall(int fd, char *buf, int max)
 static int
 splitlines(char *buf, int len, char **lp, int *ll, int max)
 {
-  int n = 0, i = 0, j;
+  int n = 0, i = 0, j, linelen;
   while(i < len && n < max){
     lp[n] = buf + i;
     for(j = i; j < len && buf[j] != '\n'; j++)
       ;
-    ll[n++] = j - i;
+    linelen = j - i;
+    if(linelen > 0 && buf[i + linelen - 1] == '\r')
+      linelen--;           // strip \r so \r\n files compare equal to \n files
+    ll[n++] = linelen;
     i = j + 1;
   }
   return n;

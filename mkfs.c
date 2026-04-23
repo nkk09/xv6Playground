@@ -40,6 +40,11 @@ void rinode(uint inum, struct dinode *ip);
 void rsect(uint sec, void *buf);
 uint ialloc(ushort type);
 void iappend(uint inum, void *p, int n);
+void iread(uint inum, uint off, void *p, int n);
+int dirlookup(uint dirino, const char *name, uint *inum);
+void dirlink(uint dirino, const char *name, uint inum);
+uint mkdir_if_needed(uint parentino, const char *name);
+void add_file_from_host(uint parentino, const char *name, const char *hostpath);
 
 // convert to intel byte order
 ushort
@@ -67,10 +72,9 @@ xint(uint x)
 int
 main(int argc, char *argv[])
 {
-  int i, cc, fd;
-  uint rootino, inum, off;
+  int i;
+  uint rootino, off;
   struct dirent de;
-  char buf[BSIZE];
   struct dinode din;
 
 
@@ -96,6 +100,7 @@ main(int argc, char *argv[])
 
   sb.size = xint(FSSIZE);
   sb.nblocks = xint(nblocks);
+    char buf[BSIZE];
   sb.ninodes = xint(NINODES);
   sb.nlog = xint(nlog);
   sb.logstart = xint(2);
@@ -128,31 +133,36 @@ main(int argc, char *argv[])
   iappend(rootino, &de, sizeof(de));
 
   for(i = 2; i < argc; i++){
-    assert(index(argv[i], '/') == 0);
+    char fspath[512];
+    char *component, *next, *saveptr;
+    uint parentino;
 
-    if((fd = open(argv[i], 0)) < 0){
-      perror(argv[i]);
+    if(strlen(argv[i]) >= sizeof(fspath)){
+      fprintf(stderr, "mkfs: path too long: %s\n", argv[i]);
       exit(1);
     }
 
-    // Skip leading _ in name when writing to file system.
-    // The binaries are named _rm, _cat, etc. to keep the
-    // build operating system from trying to execute them
-    // in place of system binaries like rm and cat.
-    if(argv[i][0] == '_')
-      ++argv[i];
+    strncpy(fspath, argv[i], sizeof(fspath));
+    fspath[sizeof(fspath) - 1] = '\0';
 
-    inum = ialloc(T_FILE);
+    // Keep historic behavior for flat user programs like _cat.
+    if(index(fspath, '/') == 0 && fspath[0] == '_')
+      memmove(fspath, fspath + 1, strlen(fspath));
 
-    bzero(&de, sizeof(de));
-    de.inum = xshort(inum);
-    strncpy(de.name, argv[i], DIRSIZ);
-    iappend(rootino, &de, sizeof(de));
+    component = strtok_r(fspath, "/", &saveptr);
+    if(component == 0)
+      continue;
 
-    while((cc = read(fd, buf, sizeof(buf))) > 0)
-      iappend(inum, buf, cc);
-
-    close(fd);
+    parentino = rootino;
+    while(component){
+      next = strtok_r(0, "/", &saveptr);
+      if(next == 0){
+        add_file_from_host(parentino, component, argv[i]);
+        break;
+      }
+      parentino = mkdir_if_needed(parentino, component);
+      component = next;
+    }
   }
 
   // fix size of root inode dir
@@ -221,6 +231,7 @@ rsect(uint sec, void *buf)
 }
 
 uint
+  #define min(a, b) ((a) < (b) ? (a) : (b))
 ialloc(ushort type)
 {
   uint inum = freeinode++;
@@ -232,6 +243,135 @@ ialloc(ushort type)
   din.size = xint(0);
   winode(inum, &din);
   return inum;
+}
+
+#define min(a, b) ((a) < (b) ? (a) : (b))
+
+void
+iread(uint inum, uint off, void *xp, int n)
+{
+  char *p = (char*)xp;
+  struct dinode din;
+  char buf[BSIZE];
+  uint indirect[NINDIRECT];
+  uint fbn, n1, x;
+
+  rinode(inum, &din);
+  assert(off + n <= xint(din.size));
+  while(n > 0){
+    fbn = off / BSIZE;
+    assert(fbn < MAXFILE);
+    if(fbn < NDIRECT){
+      x = xint(din.addrs[fbn]);
+    } else {
+      rsect(xint(din.addrs[NDIRECT]), (char*)indirect);
+      x = xint(indirect[fbn - NDIRECT]);
+    }
+    assert(x != 0);
+    n1 = min(n, (fbn + 1) * BSIZE - off);
+    rsect(x, buf);
+    bcopy(buf + off - (fbn * BSIZE), p, n1);
+    n -= n1;
+    off += n1;
+    p += n1;
+  }
+}
+
+int
+dirlookup(uint dirino, const char *name, uint *inum)
+{
+  struct dinode din;
+  struct dirent de;
+  uint off;
+
+  rinode(dirino, &din);
+  assert(xshort(din.type) == T_DIR);
+  for(off = 0; off + sizeof(de) <= xint(din.size); off += sizeof(de)){
+    iread(dirino, off, &de, sizeof(de));
+    if(de.inum == 0)
+      continue;
+    if(strncmp(name, de.name, DIRSIZ) == 0){
+      *inum = xshort(de.inum);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+void
+dirlink(uint dirino, const char *name, uint inum)
+{
+  struct dirent de;
+
+  if(strlen(name) >= DIRSIZ){
+    fprintf(stderr, "mkfs: name too long: %s\n", name);
+    exit(1);
+  }
+
+  bzero(&de, sizeof(de));
+  de.inum = xshort(inum);
+  strncpy(de.name, name, DIRSIZ);
+  iappend(dirino, &de, sizeof(de));
+}
+
+uint
+mkdir_if_needed(uint parentino, const char *name)
+{
+  uint inum;
+  struct dirent de;
+  struct dinode din;
+
+  if(dirlookup(parentino, name, &inum)){
+    rinode(inum, &din);
+    if(xshort(din.type) != T_DIR){
+      fprintf(stderr, "mkfs: %s exists but is not a directory\n", name);
+      exit(1);
+    }
+    return inum;
+  }
+
+  inum = ialloc(T_DIR);
+
+  bzero(&de, sizeof(de));
+  de.inum = xshort(inum);
+  strcpy(de.name, ".");
+  iappend(inum, &de, sizeof(de));
+
+  bzero(&de, sizeof(de));
+  de.inum = xshort(parentino);
+  strcpy(de.name, "..");
+  iappend(inum, &de, sizeof(de));
+
+  dirlink(parentino, name, inum);
+  return inum;
+}
+
+void
+add_file_from_host(uint parentino, const char *name, const char *hostpath)
+{
+  int cc, fd;
+  uint inum;
+  uint existing;
+  char buf[BSIZE];
+
+  if(dirlookup(parentino, name, &existing)){
+    fprintf(stderr, "mkfs: duplicate path entry: %s\n", hostpath);
+    exit(1);
+  }
+
+  fd = open(hostpath, 0);
+  if(fd < 0){
+    perror(hostpath);
+    exit(1);
+  }
+
+  inum = ialloc(T_FILE);
+  dirlink(parentino, name, inum);
+
+  while((cc = read(fd, buf, sizeof(buf))) > 0)
+    iappend(inum, buf, cc);
+
+  close(fd);
 }
 
 void
@@ -249,8 +389,6 @@ balloc(int used)
   printf("balloc: write bitmap block at sector %d\n", sb.bmapstart);
   wsect(sb.bmapstart, buf);
 }
-
-#define min(a, b) ((a) < (b) ? (a) : (b))
 
 void
 iappend(uint inum, void *xp, int n)
