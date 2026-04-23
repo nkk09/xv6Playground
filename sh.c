@@ -24,13 +24,21 @@ histadd(char *cmd)
 }
 
 static void
-histprint(void)
+histprint(int n)
 {
-  int i, total, base;
+  int i, total, base, start;
   total = nhist < HISTSIZE ? nhist : HISTSIZE;
   base  = nhist < HISTSIZE ? 1     : nhist - HISTSIZE + 1;
-  for(i = 0; i < total; i++)
+  // if n > 0, show only the last n entries; otherwise show all
+  start = (n > 0 && n < total) ? total - n : 0;
+  for(i = start; i < total; i++)
     printf(1, " %d\t%s\n", base + i, hist[(nhist - total + i) % HISTSIZE]);
+}
+
+static void
+histclear(void)
+{
+  nhist = 0;
 }
 
 // Expand a history reference in buf (which ends with \n or \0).
@@ -39,7 +47,7 @@ histprint(void)
 static int
 histexpand(char *buf, int nbuf)
 {
-  int n, i, plen, total, base;
+  int n, i, total, base;
   char *p;
 
   if(buf[0] != '!') return 0;
@@ -67,23 +75,6 @@ histexpand(char *buf, int nbuf)
     return 1;
   }
 
-  // !prefix — most recent command starting with prefix
-  for(plen = 1; buf[plen] && buf[plen] != '\n'; plen++)
-    ;
-  plen--;  // length of prefix string (buf[1] .. buf[plen])
-  if(plen == 0){ printf(2, "history: bad !-expression\n"); return -1; }
-  for(i = total - 1; i >= 0; i--){
-    char *e = hist[(nhist - total + i) % HISTSIZE];
-    int k;
-    for(k = 0; k < plen && e[k] == buf[1 + k]; k++)
-      ;
-    if(k == plen){
-      memmove(buf, e, CMDLEN);
-      printf(1, "%s\n", buf);
-      return 1;
-    }
-  }
-  buf[1 + plen] = '\0';
   printf(2, "!%s: event not found\n", buf + 1);
   return -1;
 }
@@ -218,11 +209,14 @@ runcmd(struct cmd *cmd)
 int
 getcmd(char *buf, int nbuf)
 {
+  int i;
   printf(2, "$ ");
   memset(buf, 0, nbuf);
   gets(buf, nbuf);
   if(buf[0] == 0) // EOF
     return -1;
+  for(i = 0; buf[i]; i++)
+    if(buf[i] == '\r') buf[i] = '\n';
   return 0;
 }
 
@@ -252,7 +246,16 @@ main(void)
     if(buf[0]=='h' && buf[1]=='i' && buf[2]=='s' && buf[3]=='t' &&
        buf[4]=='o' && buf[5]=='r' && buf[6]=='y' &&
        (buf[7]=='\n' || buf[7]=='\0' || buf[7]==' ')){
-      histprint();
+      char *arg = buf + 7;
+      while(*arg == ' ') arg++;              // skip spaces
+      if(*arg == '-' && *(arg+1) == 'c' &&
+         (*(arg+2) == '\n' || *(arg+2) == '\0')){
+        histclear();                         // history -c: wipe history
+      } else if(*arg >= '0' && *arg <= '9'){
+        histprint(atoi(arg));                // history N: show last N
+      } else {
+        histprint(0);                        // history: show all
+      }
       continue;
     }
 
