@@ -5,6 +5,9 @@
 
 #define MAX_PATH 512
 
+static int nfiles;
+static int ndirs;
+
 static int
 isdot(char *name)
 {
@@ -66,6 +69,7 @@ tree(char *path, char *prefix)
         buf[i + j] = '\0';
 
         if (stat(buf, &st) >= 0 && st.type == T_DIR) {
+            ndirs++;
             for (pi = 0; prefix[pi]; pi++)
                 newprefix[pi] = prefix[pi];
             if (idx == total) {
@@ -81,16 +85,33 @@ tree(char *path, char *prefix)
             }
             newprefix[pi] = '\0';
             tree(buf, newprefix);
+        } else {
+            nfiles++;
         }
     }
     close(fd);
 }
 
+
 int
 main(int argc, char *argv[])
 {
+    struct stat st;
     char *path = (argc < 2) ? "." : argv[1];
+
+    if(stat(path, &st) < 0){
+        printf(2, "tree: cannot stat %s\n", path);
+        exit();
+    }
+    if(st.type != T_DIR){
+        printf(2, "tree: %s: not a directory\n", path);
+        exit();
+    }
+
     printf(1, "%s\n", path);
     tree(path, "");
+    printf(1, "\n%d director%s, %d file%s\n",
+           ndirs,  ndirs  == 1 ? "y" : "ies",
+           nfiles, nfiles == 1 ? ""  : "s");
     exit();
 }
