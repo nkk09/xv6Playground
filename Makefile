@@ -185,6 +185,14 @@ UPROGS=\
 	_ps\
 	_pwd\
 	_login\
+	_tree\
+	_diff\
+	_threadtest\
+
+_threadtest: threadtest.o uthread.o $(ULIB)
+	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o _threadtest threadtest.o uthread.o $(ULIB)
+	$(OBJDUMP) -S _threadtest > threadtest.asm
+	$(OBJDUMP) -t _threadtest | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > threadtest.sym
 
 fs.img: mkfs README secrets.txt $(UPROGS)
 	./mkfs fs.img README secrets.txt $(UPROGS)

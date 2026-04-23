@@ -107,3 +107,25 @@ sys_ps(void)
   getprocs();
   return 0;
 }
+
+int
+sys_clone(void)
+{
+  void (*fcn)(void*);
+  void *arg, *stack;
+
+  if(argint(0, (int*)&fcn)   < 0 ||
+     argint(1, (int*)&arg)   < 0 ||
+     argint(2, (int*)&stack) < 0)
+    return -1;
+  return clone(fcn, arg, stack);
+}
+
+int
+sys_join(void)
+{
+  void **stack;
+  if(argint(0, (int*)&stack) < 0)
+    return -1;
+  return join(stack);
+}

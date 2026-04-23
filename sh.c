@@ -4,6 +4,91 @@
 #include "user.h"
 #include "fcntl.h"
 
+// ---- Command history -------------------------------------------------------
+#define HISTSIZE 20
+#define CMDLEN   100
+
+static char hist[HISTSIZE][CMDLEN];
+static int  nhist = 0;  // total commands ever added
+
+static void
+histadd(char *cmd)
+{
+  int len = strlen(cmd);
+  if(len > 0 && cmd[len-1] == '\n') len--;
+  if(len == 0) return;
+  if(len >= CMDLEN) len = CMDLEN - 1;
+  memmove(hist[nhist % HISTSIZE], cmd, len);
+  hist[nhist % HISTSIZE][len] = '\0';
+  nhist++;
+}
+
+static void
+histprint(void)
+{
+  int i, total, base;
+  total = nhist < HISTSIZE ? nhist : HISTSIZE;
+  base  = nhist < HISTSIZE ? 1     : nhist - HISTSIZE + 1;
+  for(i = 0; i < total; i++)
+    printf(1, " %d\t%s\n", base + i, hist[(nhist - total + i) % HISTSIZE]);
+}
+
+// Expand a history reference in buf (which ends with \n or \0).
+// Returns 1 on success (buf now holds the expanded command),
+//        -1 on error, 0 if buf does not start with '!'.
+static int
+histexpand(char *buf, int nbuf)
+{
+  int n, i, plen, total, base;
+  char *p;
+
+  if(buf[0] != '!') return 0;
+
+  total = nhist < HISTSIZE ? nhist : HISTSIZE;
+  base  = nhist < HISTSIZE ? 1     : nhist - HISTSIZE + 1;
+
+  // !! — repeat last command
+  if(buf[1] == '!' && (buf[2] == '\n' || buf[2] == '\0')){
+    if(total == 0){ printf(2, "history: no previous command\n"); return -1; }
+    memmove(buf, hist[(nhist - 1) % HISTSIZE], CMDLEN);
+    printf(1, "%s\n", buf);
+    return 1;
+  }
+
+  // !n — command by 1-based history number
+  if(buf[1] >= '0' && buf[1] <= '9'){
+    n = 0;
+    for(p = buf + 1; *p >= '0' && *p <= '9'; p++)
+      n = n * 10 + (*p - '0');
+    i = n - base;
+    if(i < 0 || i >= total){ printf(2, "!%d: event not found\n", n); return -1; }
+    memmove(buf, hist[(nhist - total + i) % HISTSIZE], CMDLEN);
+    printf(1, "%s\n", buf);
+    return 1;
+  }
+
+  // !prefix — most recent command starting with prefix
+  for(plen = 1; buf[plen] && buf[plen] != '\n'; plen++)
+    ;
+  plen--;  // length of prefix string (buf[1] .. buf[plen])
+  if(plen == 0){ printf(2, "history: bad !-expression\n"); return -1; }
+  for(i = total - 1; i >= 0; i--){
+    char *e = hist[(nhist - total + i) % HISTSIZE];
+    int k;
+    for(k = 0; k < plen && e[k] == buf[1 + k]; k++)
+      ;
+    if(k == plen){
+      memmove(buf, e, CMDLEN);
+      printf(1, "%s\n", buf);
+      return 1;
+    }
+  }
+  buf[1 + plen] = '\0';
+  printf(2, "!%s: event not found\n", buf + 1);
+  return -1;
+}
+// ---------------------------------------------------------------------------
+
 // Parsed command representation
 #define EXEC  1
 #define REDIR 2
@@ -157,9 +242,27 @@ main(void)
 
   // Read and run input commands.
   while(getcmd(buf, sizeof(buf)) >= 0){
+    // Expand history references (!!, !n, !prefix) before anything else.
+    if(buf[0] == '!'){
+      if(histexpand(buf, sizeof(buf)) < 0)
+        continue;
+    }
+
+    // "history" builtin — print recorded commands.
+    if(buf[0]=='h' && buf[1]=='i' && buf[2]=='s' && buf[3]=='t' &&
+       buf[4]=='o' && buf[5]=='r' && buf[6]=='y' &&
+       (buf[7]=='\n' || buf[7]=='\0' || buf[7]==' ')){
+      histprint();
+      continue;
+    }
+
+    // Record command (expanded or literal) before executing.
+    histadd(buf);
+
     if(buf[0] == 'c' && buf[1] == 'd' && buf[2] == ' '){
       // Chdir must be called by the parent, not the child.
-      buf[strlen(buf)-1] = 0;  // chop \n
+      int blen = strlen(buf);
+      if(blen > 0 && buf[blen-1] == '\n') buf[blen-1] = 0;  // chop \n
       if(chdir(buf+3) < 0)
         printf(2, "cannot cd %s\n", buf+3);
       continue;

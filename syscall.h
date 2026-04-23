@@ -23,3 +23,5 @@
 #define SYS_getppid 22
 #define SYS_ps 23
 #define SYS_getcwd 24
+#define SYS_clone  25
+#define SYS_join   26

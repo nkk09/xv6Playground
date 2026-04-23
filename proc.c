@@ -283,6 +283,8 @@ wait(void)
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->parent != curproc)
         continue;
+      if(p->pgdir == curproc->pgdir)  // thread — handled by join()
+        continue;
       havekids = 1;
       if(p->state == ZOMBIE){
         // Found one.
@@ -537,4 +539,102 @@ int
 getprocs(void)
 {
   return 0;
+}
+
+// Create a kernel thread that shares the caller's address space.
+// fcn(arg) runs on the provided user stack (one page, page-aligned).
+// Returns the new thread's pid, or -1 on error.
+int
+clone(void(*fcn)(void*), void *arg, void *stack)
+{
+  int i, pid;
+  struct proc *np;
+  struct proc *curproc = myproc();
+  uint sp;
+
+  if(stack == 0 || ((uint)stack % PGSIZE) != 0)
+    return -1;
+
+  if((np = allocproc()) == 0)
+    return -1;
+
+  // Share the address space — do NOT copy the page table.
+  np->pgdir  = curproc->pgdir;
+  np->sz     = curproc->sz;
+  np->parent = curproc;
+  *np->tf    = *curproc->tf;
+
+  // Build the thread's user stack (grows down from top of the page).
+  // Layout at entry to fcn:
+  //   esp+0 : fake return address (0xffffffff)
+  //   esp+4 : arg
+  sp = (uint)stack + PGSIZE;
+  sp -= 8;
+  *(uint*)(sp + 4) = (uint)arg;
+  *(uint*)(sp + 0) = 0xffffffff;   // fake return address
+
+  np->tf->eip = (uint)fcn;
+  np->tf->esp = sp;
+  np->tf->eax = 0;
+
+  np->ustack = stack;   // remember base so join() can return it
+
+  for(i = 0; i < NOFILE; i++)
+    if(curproc->ofile[i])
+      np->ofile[i] = filedup(curproc->ofile[i]);
+  np->cwd = idup(curproc->cwd);
+
+  safestrcpy(np->name, curproc->name, sizeof(curproc->name));
+
+  pid = np->pid;
+
+  acquire(&ptable.lock);
+  np->state = RUNNABLE;
+  release(&ptable.lock);
+
+  return pid;
+}
+
+// Wait for a thread (child sharing our address space) to exit.
+// On success, sets *stack to the stack base passed to clone() and
+// returns the thread's pid. Returns -1 if no such child exists.
+int
+join(void **stack)
+{
+  struct proc *p;
+  int havekids, pid;
+  struct proc *curproc = myproc();
+
+  acquire(&ptable.lock);
+  for(;;){
+    havekids = 0;
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+      if(p->parent != curproc || p->pgdir != curproc->pgdir)
+        continue;
+      havekids = 1;
+      if(p->state == ZOMBIE){
+        pid = p->pid;
+        kfree(p->kstack);
+        p->kstack = 0;
+        if(stack)
+          *stack = p->ustack;
+        p->ustack  = 0;
+        p->pgdir   = 0;   // shared — do NOT call freevm
+        p->pid     = 0;
+        p->parent  = 0;
+        p->name[0] = 0;
+        p->killed  = 0;
+        p->state   = UNUSED;
+        release(&ptable.lock);
+        return pid;
+      }
+    }
+
+    if(!havekids || curproc->killed){
+      release(&ptable.lock);
+      return -1;
+    }
+
+    sleep(curproc, &ptable.lock);
+  }
 }
