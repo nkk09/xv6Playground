@@ -188,6 +188,7 @@ UPROGS=\
 	_tree\
 	_diff\
 	_threadtest\
+	_search\
 
 MYTESTFILES := $(wildcard mytest/*)
 
