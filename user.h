@@ -28,6 +28,7 @@ int ps(void);
 int getcwd(char*, int);
 int clone(void(*fcn)(void*), void *arg, void *stack);
 int join(void **stack);
+int setpriority(int pid, int priority);
 
 // ulib.c
 int stat(const char*, struct stat*);

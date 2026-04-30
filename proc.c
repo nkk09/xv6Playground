@@ -88,6 +88,7 @@ allocproc(void)
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
+  p->priority = 1;
 
   release(&ptable.lock);
 
@@ -314,47 +315,103 @@ wait(void)
 }
 
 //PAGEBREAK: 42
-// Per-CPU process scheduler.
-// Each CPU calls scheduler() after setting itself up.
-// Scheduler never returns.  It loops, doing:
-//  - choose a process to run
-//  - swtch to start running that process
-//  - eventually that process transfers control
-//      via swtch back to the scheduler.
+// Per-CPU process scheduler: priority + round-robin.
+//
+// Algorithm:
+//   1. Scan the process table to find the highest priority (lowest number)
+//      among all RUNNABLE processes.
+//   2. Among all RUNNABLE processes at that priority, pick the one that
+//      follows the last-scheduled process in table order (round-robin).
+//      Wrap around to the start of the table if needed.
+//   3. Run it, record it as the new "last scheduled" for the next round.
+//
+// Priority 0 is highest; NPRIO-1 is lowest. Processes at a lower priority
+// are starved until no higher-priority RUNNABLE process exists.
 void
 scheduler(void)
 {
   struct proc *p;
+  struct proc *chosen;
   struct cpu *c = mycpu();
+  // last points to the process that ran most recently; used to implement
+  // round-robin within a priority level across successive scheduler calls.
+  static struct proc *last = 0;
+  int minprio;
+
   c->proc = 0;
-  
+
   for(;;){
-    // Enable interrupts on this processor.
     sti();
 
-    // Loop over process table looking for process to run.
     acquire(&ptable.lock);
+
+    // Step 1: find the highest priority (lowest number) of any RUNNABLE proc.
+    minprio = NPRIO;
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
-      if(p->state != RUNNABLE)
-        continue;
-
-      // Switch to chosen process.  It is the process's job
-      // to release ptable.lock and then reacquire it
-      // before jumping back to us.
-      c->proc = p;
-      switchuvm(p);
-      p->state = RUNNING;
-
-      swtch(&(c->scheduler), p->context);
-      switchkvm();
-
-      // Process is done running for now.
-      // It should have changed its p->state before coming back.
-      c->proc = 0;
+      if(p->state == RUNNABLE && p->priority < minprio)
+        minprio = p->priority;
     }
-    release(&ptable.lock);
 
+    if(minprio < NPRIO){
+      // Step 2: round-robin within minprio, starting just after 'last'.
+      chosen = 0;
+      struct proc *start = (last != 0 && last + 1 < &ptable.proc[NPROC])
+                           ? last + 1 : ptable.proc;
+
+      // Search from start to end of table.
+      for(p = start; p < &ptable.proc[NPROC]; p++){
+        if(p->state == RUNNABLE && p->priority == minprio){
+          chosen = p;
+          break;
+        }
+      }
+      // Wrap: search from beginning up to (but not including) start.
+      if(!chosen){
+        for(p = ptable.proc; p < start; p++){
+          if(p->state == RUNNABLE && p->priority == minprio){
+            chosen = p;
+            break;
+          }
+        }
+      }
+
+      if(chosen){
+        last = chosen;
+        c->proc = chosen;
+        switchuvm(chosen);
+        chosen->state = RUNNING;
+
+        swtch(&(c->scheduler), chosen->context);
+        switchkvm();
+
+        c->proc = 0;
+      }
+    }
+
+    release(&ptable.lock);
   }
+}
+
+// Set the scheduling priority of a process identified by pid.
+// Returns 0 on success, -1 if pid not found or priority out of range.
+int
+setpriority(int pid, int priority)
+{
+  struct proc *p;
+
+  if(priority < 0 || priority >= NPRIO)
+    return -1;
+
+  acquire(&ptable.lock);
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+    if(p->pid == pid){
+      p->priority = priority;
+      release(&ptable.lock);
+      return 0;
+    }
+  }
+  release(&ptable.lock);
+  return -1;
 }
 
 // Enter scheduler.  Must hold only ptable.lock

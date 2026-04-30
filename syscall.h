@@ -25,3 +25,4 @@
 #define SYS_getcwd 24
 #define SYS_clone  25
 #define SYS_join   26
+#define SYS_setpriority 27

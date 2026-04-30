@@ -191,6 +191,7 @@ UPROGS=\
 	_search\
 	_find\
 	_split\
+	_schedtest\
 
 MYTESTFILES := $(shell find mytest -type f)
 

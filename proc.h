@@ -50,6 +50,7 @@ struct proc {
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
   void *ustack;                // base of user stack (threads only; used by join)
+  int priority;                // scheduling priority: 0=highest, NPRIO-1=lowest
 };
 
 // Process memory is laid out contiguously, low addresses first:
