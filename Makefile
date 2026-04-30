@@ -189,8 +189,9 @@ UPROGS=\
 	_diff\
 	_threadtest\
 	_search\
+	_find\
 
-MYTESTFILES := $(wildcard mytest/*)
+MYTESTFILES := $(shell find mytest -type f)
 
 _threadtest: threadtest.o uthread.o $(ULIB)
 	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o _threadtest threadtest.o uthread.o $(ULIB)

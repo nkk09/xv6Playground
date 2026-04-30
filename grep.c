@@ -3,9 +3,9 @@
 #include "types.h"
 #include "stat.h"
 #include "user.h"
+#include "util.h"
 
 char buf[1024];
-int match(char*, char*);
 
 void
 grep(char *pattern, int fd)
@@ -105,25 +105,3 @@ int matchstar(int, char*, char*);
 //   return 0;
 // }
 
-//commented old functions and now want to add my own:
-
-int match(char *p, char *t)
-{
-  // end of pattern
-  if(*p == '\0')
-    return *t == '\0';
-
-  // '*' matches any sequence
-  if(*p == '*')
-    return match(p+1, t) || (*t && match(p, t+1));
-
-  // '?' matches exactly one char
-  if(*p == '?')
-    return *t && match(p+1, t+1);
-
-  // normal char match
-  if(*p == *t)
-    return match(p+1, t+1);
-
-  return 0;
-}
