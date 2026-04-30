@@ -190,6 +190,7 @@ UPROGS=\
 	_threadtest\
 	_search\
 	_find\
+	_split\
 
 MYTESTFILES := $(shell find mytest -type f)
 
